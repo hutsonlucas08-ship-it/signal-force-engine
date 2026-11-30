@@ -8,6 +8,11 @@ const ret = (p, e) => (p === null || p === undefined || !e ? null : (Number(p) /
 
 export default async () => {
   try {
+    const [summaryRows, topWallets] = await Promise.all([
+      db.select('scout_summary', 'select=*').catch(() => []),
+      db.select('wallet_scores', 'select=*&tokens=gte.5&order=hit_rate.desc,tokens.desc&limit=30').catch(() => []),
+    ]);
+    const scout = { summary: summaryRows[0] ?? null, top: topWallets };
     const [signals, wallets, events] = await Promise.all([
       db.select('signals', 'select=id,received_at,block_time,wallet,mint,symbol,sol_spent,verdict,kill_reasons,entry_price,liquidity_usd,price_5m,price_15m,price_1h,price_4h,max_price,rugged,dex&order=received_at.desc&limit=300'),
       db.select('wallets', 'select=address,label&active=eq.true'),
@@ -46,6 +51,7 @@ export default async () => {
       },
       kill_counts: killCounts,
       outcome,
+      scout,
       events: events.slice(0, 25),
       health: { last_webhook: lastWebhook, last_price_check: lastPriceCheck, recent_errors: events.filter(e => e.kind === 'error').slice(0, 5) },
       signals: signals.slice(0, 100).map(s => ({ ...s, ret_5m: ret(s.price_5m, s.entry_price), ret_15m: ret(s.price_15m, s.entry_price), ret_1h: ret(s.price_1h, s.entry_price), ret_4h: ret(s.price_4h, s.entry_price) })),

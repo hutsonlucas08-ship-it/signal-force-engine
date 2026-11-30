@@ -64,6 +64,19 @@
     <div id="kills"></div>
   </section>
 
+  <section class="panel w8">
+    <h2>Scout: best wallets so far</h2>
+    <div class="scroll" style="max-height:360px">
+      <table id="cands"><thead><tr><th>Wallet</th><th class="num">New tokens bought early</th><th class="num">Pumped 2x+</th><th class="num">Rugged</th><th class="num">Hit rate</th><th class="num">Avg buy</th><th>Last seen</th></tr></thead><tbody></tbody></table>
+    </div>
+    <p class="muted" style="margin:10px 0 0">The scout reads the first buyers of every new Solana pool it catches, then checks each token 24 hours later. Hit rate = share of a wallet's early buys that at least doubled. Only wallets with 5+ scored tokens are listed. Sniper buys in the first seconds are not scored.</p>
+  </section>
+
+  <section class="panel w4">
+    <h2>Scout: last hour</h2>
+    <div id="finder"></div>
+  </section>
+
   <section class="panel w12">
     <h2>Signal feed</h2>
     <div class="scroll">
@@ -124,6 +137,24 @@ async function load() {
       <td class="num">${usd(s.liquidity_usd)}</td>
       <td class="num">${pct(s.ret_5m)}</td><td class="num">${pct(s.ret_15m)}</td><td class="num">${pct(s.ret_1h)}</td><td class="num">${pct(s.ret_4h)}</td>
     </tr>`).join('') : '<tr><td colspan="11" class="empty">No signals yet. They appear here when a tracked wallet buys a token.</td></tr>';
+    const sc = d.scout || { summary: null, top: [] };
+    const pct0 = v => v == null ? '' : (v * 100).toFixed(0) + '%';
+    document.querySelector('#cands tbody').innerHTML = sc.top.length ? sc.top.map(w => `<tr>
+      <td><a href="https://solscan.io/account/${esc(w.wallet)}" target="_blank" rel="noopener">${esc(short(w.wallet))}</a></td>
+      <td class="num">${w.tokens}</td><td class="num pos">${w.pumps}</td><td class="num neg">${w.rugs}</td>
+      <td class="num">${pct0(w.hit_rate)}</td><td class="num">${usd(w.avg_usd)}</td><td class="muted">${esc(time(w.last_seen))}</td></tr>`).join('')
+      : '<tr><td colspan="7" class="empty">Building history. Tokens are scored 24 hours after the scout reads them, and a wallet needs 5 scored tokens to show here.</td></tr>';
+    const m = sc.summary || {};
+    const row = (k, v) => `<span class="muted">${k}</span><span>${v ?? 0}</span>`;
+    document.getElementById('finder').innerHTML = `<div style="display:grid;grid-template-columns:1fr auto;gap:6px 12px">
+      ${row('Wallets seen (last hour)', `<b class="pos" style="font-size:18px">${m.wallets_last_hour ?? 0}</b>`)}
+      ${row('New pools read (last hour)', m.pools_last_hour)}
+      ${row('Pools waiting for 24h check', m.pools_waiting_24h)}
+      ${row('Pools scored', m.pools_labeled)}
+      ${row('Pools missed (too old to read)', m.pools_missed)}
+      ${row('Wallets with a score', m.wallets_scored)}
+      ${row('Wallets with 5+ scored tokens', m.wallets_5plus)}</div>`;
+
     document.querySelector('#log tbody').innerHTML = (d.events || []).length ? d.events.map(e => `<tr>
       <td class="muted">${esc(time(e.at))}</td><td class="${e.kind === 'error' ? 'neg' : ''}">${esc(e.kind)}</td><td class="muted">${esc(JSON.stringify(e.detail))}</td></tr>`).join('')
       : '<tr><td class="empty">Nothing logged yet.</td></tr>';
