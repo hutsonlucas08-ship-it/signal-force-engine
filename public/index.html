@@ -366,10 +366,15 @@ async function pickPools() {
   try { const c = await fetch('/api/charts').then(r => r.json()); cands = (c.charts || []).map(x => ({ pool: x.pool, symbol: x.symbol, buyers: x.buyers, dex: x.dex, created_at: x.created_at, candles: x.candles })); } catch {}
   for (const p of livePools) if (!cands.some(c => c.pool === p.pool)) cands.push({ pool: p.pool, symbol: p.symbol, buyers: p.buyers, dex: p.dex });
   cands = cands.slice(0, 30);
-  const multi = cands.length ? await gt('/pools/multi/' + cands.map(c => c.pool).join(',')) : null;
-  if (!multi?.data) { if (!slots.length) minuteFallback(cands); return; }
-  const act = new Map(multi.data.map(d => { const a = d.attributes, t = a.transactions || {};
-    return [a.address, { m5: (t.m5?.buys || 0) + (t.m5?.sells || 0), h1: (t.h1?.buys || 0) + (t.h1?.sells || 0), created_at: a.pool_created_at, name: a.name }]; }));
+  // The scanner's own tokens plus Solana's newest pools (the same feed the scout reads), ranked by trades in the last 5 minutes.
+  const [multi, fresh] = await Promise.all([cands.length ? gt('/pools/multi/' + cands.map(c => c.pool).join(',')) : null, gt('/new_pools?page=1')]);
+  if (!multi?.data && !fresh?.data) { if (!slots.length) minuteFallback(cands); return; }
+  const act = new Map();
+  for (const d of [...(multi?.data || []), ...(fresh?.data || [])]) {
+    const a = d.attributes, t = a.transactions || {};
+    act.set(a.address, { m5: (t.m5?.buys || 0) + (t.m5?.sells || 0), h1: (t.h1?.buys || 0) + (t.h1?.sells || 0), created_at: a.pool_created_at, name: a.name, dex: d.relationships?.dex?.data?.id });
+    if (!cands.some(c => c.pool === a.address)) cands.push({ pool: a.address });
+  }
   const ranked = cands.filter(c => act.has(c.pool)).sort((a, b) => (act.get(b.pool).m5 - act.get(a.pool).m5) || (act.get(b.pool).h1 - act.get(a.pool).h1)).slice(0, 6);
   const keep = new Map(slots.map(s => [s.pool, s]));
   slots = ranked.map(c => keep.get(c.pool) || { ...c, symbol: c.symbol || (act.get(c.pool).name || '').split(' / ')[0], created_at: c.created_at || act.get(c.pool).created_at, trades: new Map(), m5: 0 });
@@ -388,7 +393,7 @@ function renderShells() {
     const ageMin = c.created_at ? Math.round((Date.now() - Date.parse(c.created_at)) / 60000) : null;
     return `<a class="chart" id="ch${i}" href="https://dexscreener.com/solana/${esc(c.pool)}" target="_blank" rel="noopener">
       <div class="top"><span class="sym"><span class="dot live"></span>${esc(c.symbol || short(c.pool))}</span><span class="chg" id="chg${i}"></span></div>
-      <div class="meta"><span id="px${i}"></span><span id="tps${i}"></span><span>${c.buyers ?? 0} early buyers</span><span>${ageMin != null ? (ageMin < 120 ? ageMin + 'm' : Math.round(ageMin/60) + 'h') + ' old' : ''}</span></div>
+      <div class="meta"><span id="px${i}"></span><span id="tps${i}"></span><span>${c.buyers ? c.buyers + " early buyers" : "fresh pool"}</span><span>${ageMin != null ? (ageMin < 120 ? ageMin + 'm' : Math.round(ageMin/60) + 'h') + ' old' : ''}</span></div>
       <canvas id="cv${i}"></canvas></a>`;
   }).join('');
   slots.forEach(s => s.prevChg = undefined);
@@ -457,7 +462,7 @@ async function loadCharts() {
 }
 window.addEventListener('resize', frame);
 
-loadLive(); loadCharts();
+loadLive().finally(loadCharts);
 setInterval(loadLive, 25000);
 
 // ---- paper trader ----
