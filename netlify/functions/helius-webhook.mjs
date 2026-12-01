@@ -1,6 +1,8 @@
 // Receives Helius enhanced-transaction webhooks, detects buys by tracked wallets,
-// records each as a signal and runs the Auditor on it. Records only: never trades.
+// records each as a signal and runs the Auditor on it. Leader buys/sells drive the PAPER copy-trader
+// (simulated only: no keys, no real orders).
 import { db } from '../../lib/db.mjs';
+import { openFromSignal, leaderSold } from '../../lib/paper.mjs';
 import { BASE_MINTS, dexPairs } from '../../lib/market.mjs';
 import { audit } from '../../lib/auditor.mjs';
 
@@ -40,13 +42,35 @@ export function extractBuys(txs, tracked) {
   return buys;
 }
 
+// A sell: the wallet sent a non-base token and got SOL or a base token back.
+export function extractSells(txs, tracked) {
+  const sells = [];
+  for (const tx of Array.isArray(txs) ? txs : []) {
+    if (tx?.transactionError) continue;
+    const tt = tx.tokenTransfers ?? [];
+    const nt = tx.nativeTransfers ?? [];
+    const wallets = new Set(tt.map(t => t.fromUserAccount).filter(w => w && tracked.has(w)));
+    for (const wallet of wallets) {
+      const gotBase = nt.some(n => n.toUserAccount === wallet && n.amount > 0)
+        || tt.some(t => t.toUserAccount === wallet && BASE_MINTS.has(t.mint) && t.tokenAmount > 0);
+      if (!gotBase) continue;
+      const received = new Set(tt.filter(t => t.toUserAccount === wallet).map(t => t.mint));
+      for (const mint of new Set(tt.filter(t => t.fromUserAccount === wallet && !BASE_MINTS.has(t.mint) && t.tokenAmount > 0).map(t => t.mint))) {
+        if (!received.has(mint)) sells.push({ signature: tx.signature, wallet, mint });
+      }
+    }
+  }
+  return sells;
+}
+
 export async function auditAndSave(rows) {
-  if (!rows.length) return;
+  if (!rows.length) return [];
+  const out = [];
   const pairs = await dexPairs([...new Set(rows.map(r => r.mint))]).catch(e => { db.log('error', { where: 'dexPairs', msg: e.message }); return {}; });
   for (const r of rows) {
     const pair = pairs[r.mint];
     const a = await audit(r.mint, pair);
-    await db.update('signals', `id=eq.${r.id}`, {
+    const patch = {
       verdict: a.verdict,
       kill_reasons: a.kill_reasons,
       checks: a.checks,
@@ -58,7 +82,25 @@ export async function auditAndSave(rows) {
       dex: pair?.dexId ?? null,
       max_price: pair?.priceUsd ? Number(pair.priceUsd) : null,
       min_price: pair?.priceUsd ? Number(pair.priceUsd) : null,
-    });
+    };
+    await db.update('signals', `id=eq.${r.id}`, patch);
+    out.push({ ...r, ...patch });
+  }
+  return out;
+}
+
+async function paperCopy(audited, sells) {
+  const leaders = await db.select('leaders', 'select=wallet,hit_rate,copied&active=eq.true');
+  const byWallet = new Map(leaders.map(l => [l.wallet, l]));
+  for (const sig of audited) {
+    const l = byWallet.get(sig.wallet);
+    if (!l) continue;
+    const r = await openFromSignal(sig, l).catch(e => ({ error: e.message }));
+    await db.log('paper_signal', { wallet: sig.wallet, mint: sig.mint, symbol: sig.symbol, ...r });
+  }
+  for (const s of sells) {
+    const r = await leaderSold(s.wallet, s.mint).catch(e => ({ error: e.message }));
+    if (!r.none) await db.log('paper_signal', { wallet: s.wallet, mint: s.mint, leader_sold: true, ...r });
   }
 }
 
@@ -74,10 +116,11 @@ export default async (req) => {
     const wallets = await db.select('wallets', 'select=address&active=eq.true');
     const tracked = new Set(wallets.map(w => w.address));
     const buys = extractBuys(txs, tracked);
-    await db.log('webhook', { txs: Array.isArray(txs) ? txs.length : 0, buys: buys.length });
-    if (!buys.length) return new Response('no buys');
-    const saved = await db.insert('signals', buys, { ignoreDuplicates: true });
-    await auditAndSave(saved ?? []);
+    const sells = extractSells(txs, tracked);
+    await db.log('webhook', { txs: Array.isArray(txs) ? txs.length : 0, buys: buys.length, sells: sells.length });
+    const saved = buys.length ? await db.insert('signals', buys, { ignoreDuplicates: true }) : [];
+    const audited = await auditAndSave(saved ?? []);
+    if (audited.length || sells.length) await paperCopy(audited, sells);
     return new Response(`recorded ${saved?.length ?? 0}`);
   } catch (e) {
     await db.log('error', { where: 'webhook', msg: String(e.message || e) });
