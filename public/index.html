@@ -164,7 +164,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
   </div>
 
   <section id="live">
-    <div class="sh"><div><h2>Live on the scanner</h2><div class="sub">The 6 busiest new tokens the scout is studying right now · 1-minute candles · refreshes every 5 minutes</div></div><span class="pill mono" id="chartsAge">loading</span></div>
+    <div class="sh"><div><h2>Live on the scanner</h2><div class="sub">The 6 busiest new tokens the scout is studying right now · 1-second candles built from every live trade · updates continuously</div></div><span class="pill mono" id="chartsAge">loading</span></div>
     <div class="grid6" id="charts"></div>
   </section>
 
@@ -285,10 +285,12 @@ function ticker(buys, s) {
   $('#ticker').innerHTML = items.join('') || '<span class="dim">Scanning…</span>';
 }
 
+let livePools = [];
 async function loadLive() {
   try {
     const d = await fetch('/api/live', {cache:'no-store'}).then(r => r.json());
     if (d.error) throw new Error(d.error);
+    livePools = d.pools || [];
     const s = d.summary || {};
     document.querySelectorAll('[data-k]').forEach(el => countTo(el, s[el.dataset.k]));
     countTo($('#radarNum'), s.wallets_last_hour);
@@ -344,30 +346,119 @@ function draw(canvas, candles) {
   g.setLineDash([3,3]); g.strokeStyle = 'rgba(233,240,247,.35)'; g.beginPath(); g.moveTo(0, ly); g.lineTo(W, ly); g.stroke(); g.setLineDash([]);
 }
 const price = v => v >= 1 ? v.toFixed(3) : v >= .001 ? v.toFixed(6) : v.toExponential(2);
-let chartData = [];
-async function loadCharts() {
+// ---- live 1-second charts: built in the browser from GeckoTerminal's public trade feed ----
+// (1-second OHLCV is a paid API; individual trades are free, so we build the candles ourselves.)
+const GT = 'https://api.geckoterminal.com/api/v2/networks/solana';
+const WIN = 90;                 // seconds of history on each chart
+const POLL_MS = 2100;           // ~28 calls/min, under the free 30/min limit per visitor
+let slots = [], gtPause = 0, lagSec = 10, pollIdx = 0, lastPick = 0, minuteMode = false;
+async function gt(path) {
+  if (Date.now() < gtPause) return null;
   try {
-    const d = await fetch('/api/charts').then(r => r.json());
-    chartData = d.charts || [];
-    $('#chartsAge').textContent = 'updated ' + ago(d.generated_at);
-    const box = $('#charts');
-    if (!chartData.length) { box.innerHTML = Array.from({length:6}, () => '<div class="chart"><div class="skel" style="height:20px;width:40%"></div><div class="skel" style="height:150px;margin-top:14px"></div></div>').join(''); return; }
-    box.innerHTML = chartData.map((c, i) => {
-      const k = c.candles, first = k[0]?.o, last = k[k.length-1]?.c;
-      const chg = first && last ? (last / first - 1) * 100 : null;
-      const ageMin = c.created_at ? Math.round((Date.now() - Date.parse(c.created_at)) / 60000) : null;
-      return `<a class="chart ${chg == null ? '' : chg >= 0 ? 'up' : 'down'}" href="https://dexscreener.com/solana/${esc(c.pool)}" target="_blank" rel="noopener">
-        <div class="top"><span class="sym"><span class="dot live"></span>${esc(c.symbol || short(c.pool))}</span><span class="chg ${chg >= 0 ? 'pos' : 'neg'}">${chg == null ? '' : (chg >= 0 ? '+' : '') + chg.toFixed(1) + '%'}</span></div>
-        <div class="meta"><span>${last ? '$' + price(last) : ''}</span><span>${c.buyers ?? 0} early buyers</span><span>${ageMin != null ? (ageMin < 120 ? ageMin + 'm' : Math.round(ageMin/60) + 'h') + ' old' : ''}</span><span>${esc(c.dex || '')}</span></div>
-        <canvas id="cv${i}"></canvas></a>`;
-    }).join('');
-    chartData.forEach((c, i) => draw(document.getElementById('cv' + i), c.candles));
-  } catch (e) { $('#chartsAge').textContent = 'reconnecting'; }
+    const r = await fetch(GT + path, { headers: { accept: 'application/json' } });
+    if (r.status === 429) { gtPause = Date.now() + 20000; return null; }
+    return r.ok ? r.json() : null;
+  } catch { return null; }
 }
-window.addEventListener('resize', () => chartData.forEach((c, i) => { const cv = document.getElementById('cv' + i); if (cv) draw(cv, c.candles); }));
+async function pickPools() {
+  lastPick = Date.now();
+  let cands = [];
+  try { const c = await fetch('/api/charts').then(r => r.json()); cands = (c.charts || []).map(x => ({ pool: x.pool, symbol: x.symbol, buyers: x.buyers, dex: x.dex, created_at: x.created_at, candles: x.candles })); } catch {}
+  for (const p of livePools) if (!cands.some(c => c.pool === p.pool)) cands.push({ pool: p.pool, symbol: p.symbol, buyers: p.buyers, dex: p.dex });
+  cands = cands.slice(0, 30);
+  const multi = cands.length ? await gt('/pools/multi/' + cands.map(c => c.pool).join(',')) : null;
+  if (!multi?.data) { if (!slots.length) minuteFallback(cands); return; }
+  const act = new Map(multi.data.map(d => { const a = d.attributes, t = a.transactions || {};
+    return [a.address, { m5: (t.m5?.buys || 0) + (t.m5?.sells || 0), h1: (t.h1?.buys || 0) + (t.h1?.sells || 0), created_at: a.pool_created_at, name: a.name }]; }));
+  const ranked = cands.filter(c => act.has(c.pool)).sort((a, b) => (act.get(b.pool).m5 - act.get(a.pool).m5) || (act.get(b.pool).h1 - act.get(a.pool).h1)).slice(0, 6);
+  const keep = new Map(slots.map(s => [s.pool, s]));
+  slots = ranked.map(c => keep.get(c.pool) || { ...c, symbol: c.symbol || (act.get(c.pool).name || '').split(' / ')[0], created_at: c.created_at || act.get(c.pool).created_at, trades: new Map(), m5: 0 });
+  slots.forEach(s => s.m5 = act.get(s.pool).m5);
+  minuteMode = false; renderShells();
+}
+function minuteFallback(cands) {   // GeckoTerminal unreachable: show the server's 1-minute candles instead
+  minuteMode = true;
+  slots = cands.filter(c => c.candles?.length).slice(0, 6).map(c => ({ ...c, trades: new Map(), fixed: c.candles }));
+  renderShells(); $('#chartsAge').textContent = '1-minute view';
+}
+function renderShells() {
+  const box = $('#charts');
+  if (!slots.length) { box.innerHTML = Array.from({length:6}, () => '<div class="chart"><div class="skel" style="height:20px;width:40%"></div><div class="skel" style="height:150px;margin-top:14px"></div></div>').join(''); return; }
+  box.innerHTML = slots.map((c, i) => {
+    const ageMin = c.created_at ? Math.round((Date.now() - Date.parse(c.created_at)) / 60000) : null;
+    return `<a class="chart" id="ch${i}" href="https://dexscreener.com/solana/${esc(c.pool)}" target="_blank" rel="noopener">
+      <div class="top"><span class="sym"><span class="dot live"></span>${esc(c.symbol || short(c.pool))}</span><span class="chg" id="chg${i}"></span></div>
+      <div class="meta"><span id="px${i}"></span><span id="tps${i}"></span><span>${c.buyers ?? 0} early buyers</span><span>${ageMin != null ? (ageMin < 120 ? ageMin + 'm' : Math.round(ageMin/60) + 'h') + ' old' : ''}</span></div>
+      <canvas id="cv${i}"></canvas></a>`;
+  }).join('');
+  slots.forEach(s => s.prevChg = undefined);
+}
+async function pollTrades() {
+  if (document.hidden || minuteMode || !slots.length) return;
+  if (Date.now() - lastPick > 120000) return pickPools();
+  const s = slots[pollIdx++ % slots.length];
+  const d = await gt(`/pools/${s.pool}/trades`);
+  if (!d?.data) return;
+  let newest = 0;
+  for (const t of d.data) {
+    const a = t.attributes; if (a.is_anomalous) continue;
+    const ts = Math.floor(Date.parse(a.block_timestamp) / 1000);
+    const p = Number(a.kind === 'buy' ? a.price_to_in_usd : a.price_from_in_usd);
+    if (!(p > 0)) continue;
+    newest = Math.max(newest, ts);
+    if (!s.trades.has(a.tx_hash)) s.trades.set(a.tx_hash, { t: ts, p, v: Number(a.volume_in_usd) || 0, buy: a.kind === 'buy' });
+  }
+  if (s.trades.size > 1500) { const cut = Date.now()/1000 - 900; for (const [k, v] of s.trades) if (v.t < cut) s.trades.delete(k); }
+  // how far the public feed trails real time; the chart's right edge sits there so new candles fill in smoothly
+  if (newest && s.m5 > 20) lagSec = Math.max(2, Math.min(45, lagSec * 0.7 + (Date.now()/1000 - newest) * 0.3));
+}
+function candlesFor(s, end) {
+  const start = end - WIN + 1, byS = new Map(); let before = null;
+  const arr = [...s.trades.values()].sort((a, b) => a.t - b.t);
+  for (const t of arr) {
+    if (t.t < start) { before = t.p; continue; }
+    if (t.t > end) continue;
+    (byS.get(t.t) || byS.set(t.t, []).get(t.t)).push(t);
+  }
+  const out = []; let prev = before ?? (arr.find(t => t.t >= start)?.p ?? null);
+  if (prev == null) return out;
+  for (let sec = start; sec <= end; sec++) {
+    const ts = byS.get(sec);
+    if (!ts) { out.push({ o: prev, h: prev, l: prev, c: prev, v: 0 }); continue; }
+    const ps = ts.map(t => t.p);
+    out.push({ o: prev, h: Math.max(prev, ...ps), l: Math.min(prev, ...ps), c: ps[ps.length - 1], v: ts.reduce((a, t) => a + t.v, 0) });
+    prev = ps[ps.length - 1];
+  }
+  return out;
+}
+function frame() {
+  if (document.hidden || !slots.length) return;
+  const end = Math.floor(Date.now() / 1000 - lagSec);
+  slots.forEach((s, i) => {
+    const cv = document.getElementById('cv' + i); if (!cv) return;
+    const k = s.fixed || candlesFor(s, end);
+    draw(cv, k);
+    const first = k[0]?.o, last = k[k.length - 1]?.c, chg = first && last ? (last / first - 1) * 100 : null;
+    const el = document.getElementById('ch' + i); el.classList.toggle('up', chg != null && chg >= 0); el.classList.toggle('down', chg != null && chg < 0);
+    const c = document.getElementById('chg' + i); c.className = 'chg ' + (chg >= 0 ? 'pos' : 'neg');
+    c.textContent = chg == null ? '' : (chg >= 0 ? '+' : '') + chg.toFixed(1) + '%';
+    document.getElementById('px' + i).textContent = last ? '$' + price(last) : 'waiting for trades…';
+    const recent = s.fixed ? null : [...s.trades.values()].filter(t => t.t > end - 60 && t.t <= end).length;
+    document.getElementById('tps' + i).textContent = recent == null ? '' : recent + ' trades/min';
+  });
+  $('#chartsAge').textContent = minuteMode ? '1-minute view' : `live · 1s candles · ${Math.round(lagSec)}s behind chain`;
+}
+async function loadCharts() {
+  await pickPools();
+  for (let i = 0; i < slots.length && !minuteMode; i++) { await pollTrades(); frame(); await new Promise(r => setTimeout(r, POLL_MS)); }
+  frame();
+  setInterval(pollTrades, POLL_MS);
+  setInterval(frame, 1000);
+}
+window.addEventListener('resize', frame);
 
 loadLive(); loadCharts();
-setInterval(loadLive, 25000); setInterval(loadCharts, 300000);
+setInterval(loadLive, 25000);
 
 // ---- paper trader ----
 const usd = n => (n<0?'-':'')+'$'+Math.abs(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
