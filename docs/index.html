@@ -65,6 +65,10 @@ h1 .grad{background:linear-gradient(90deg,var(--green),#00c8ff 60%,var(--violet)
 .stat .l{font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-top:2px}
 /* sections */
 /* paper trader */
+.copyctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;max-width:520px}
+#copyBtn.on{border-color:var(--green,#00f0a0);color:var(--green,#00f0a0)} #copyBtn.off{border-color:#ff4d6a;color:#ff4d6a}
+#copyForm{display:flex;gap:6px} #copyForm[hidden]{display:none} #copyPass{width:130px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit}
+#copyUse{width:100%;text-align:right;font-size:12px}
 .ptop{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:12px}
 .ptop .k{padding:14px 16px}.ptop .k .v{font:600 22px var(--mono)}.ptop .k .l{font-size:12px;color:var(--dim)}
 .badge{font:700 11px var(--mono);letter-spacing:.14em;color:#05070b;background:var(--amber);padding:3px 8px;border-radius:6px}
@@ -182,7 +186,10 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
   </section>
 
   <section id="paper">
-    <div class="sh"><div><h2>Claude paper trader <span class="badge">PAPER</span></h2><div class="sub" id="pSub">Copies the scout's best wallets with a simulated $1,000 account: real prices, plus slippage and fees. No real money, no real orders.</div></div><span class="pill mono" id="pStatus">loading</span></div>
+    <div class="sh"><div><h2>Claude paper trader <span class="badge">PAPER</span></h2><div class="sub" id="pSub">Copies the scout's best wallets with a simulated $1,000 account: real prices, plus slippage and fees. No real money, no real orders.</div></div><div class="copyctl"><span class="pill mono" id="pStatus">loading</span>
+      <button class="btn" id="copyBtn" type="button">Copying: …</button>
+      <form id="copyForm" hidden><input id="copyPass" type="password" placeholder="passcode" autocomplete="current-password"><button class="btn primary" type="submit" id="copyGo">Confirm</button></form>
+      <div class="dim mono" id="copyUse"></div></div></div>
     <div class="ptop">
       <div class="panel k"><div class="v" id="pEq">$1,000</div><div class="l">Paper equity</div></div>
       <div class="panel k"><div class="v" id="pRet">0.00%</div><div class="l">Return since start</div></div>
@@ -497,12 +504,37 @@ async function loadPaper(){
     document.getElementById('pLead').textContent=d.active_leaders;
     document.getElementById('pStatus').textContent = d.halted_until ? 'paused: daily loss limit' : d.active_leaders ? (d.warmup ? 'warm-up: copying '+d.active_leaders+' wallets' : 'copying '+d.active_leaders+' wallets') : 'waiting for scored wallets';
     drawCurve(d.curve, d.start_equity);
+    if (d.copy) {
+      copyState = d.copy.enabled;
+      const b = document.getElementById('copyBtn');
+      b.textContent = d.copy.on ? 'Copying: ON' : (d.copy.budget_hit ? 'Copying: paused (daily budget)' : 'Copying: OFF');
+      b.className = 'btn ' + (d.copy.on ? 'on' : 'off');
+      document.getElementById('copyUse').textContent = `wallet alerts today: ${d.copy.alerts_today.toLocaleString()}${d.copy.budget ? ' / ' + d.copy.budget.toLocaleString() + ' free budget' : ''}`;
+      if (!d.copy.on) document.getElementById('pStatus').textContent = d.copy.budget_hit ? 'paused until midnight UTC' : 'copying is off';
+    }
     if (d.warmup) document.getElementById('pSub').textContent = "Warm-up mode: no wallet has met the full bar yet, so it's copying the wallets with the most 2x catches so far. Simulated $1,000, real prices plus slippage and fees. No real money.";
     document.getElementById('pOpen').innerHTML = d.open.length ? '<table class="ptbl"><tr><th>Token</th><th>Size</th><th>Entry</th><th>Now</th><th>P&amp;L</th></tr>'+d.open.map(p=>{const g=(p.last_price/p.entry_price-1)*100;return `<tr><td>${esc(p.symbol||short(p.mint))}</td><td>${usd(+p.size_usd)}</td><td>${(+p.entry_price).toPrecision(3)}</td><td>${(+p.last_price).toPrecision(3)}</td><td class="${g>=0?'pos':'neg'}">${g>=0?'+':''}${g.toFixed(1)}%</td></tr>`}).join('')+'</table>' : '<div class="pempty">No open positions. The trader buys only when a copied wallet buys a token that passes every safety check.</div>';
     document.getElementById('pClosed').innerHTML = d.closed.length ? '<table class="ptbl"><tr><th>Token</th><th>P&amp;L</th><th>Exit</th><th>Closed</th></tr>'+d.closed.slice(0,12).map(p=>`<tr><td>${esc(p.symbol||short(p.mint))}</td><td class="${p.realized_usd>=0?'pos':'neg'}">${usd(+p.realized_usd)}</td><td class="dim">${esc(p.exit_reason)}</td><td class="dim">${new Date(p.closed_at).toLocaleTimeString([], {hour12:false,hour:'2-digit',minute:'2-digit'})}</td></tr>`).join('')+'</table>' : '<div class="pempty">No trades yet. Every trade will show here, wins and losses.</div>';
     document.getElementById('pLeaders').innerHTML = d.leaders.length ? '<table class="ptbl"><tr><th>Wallet</th><th>Hit rate</th><th>Copied</th><th>Paper P&amp;L</th></tr>'+d.leaders.slice(0,12).map(l=>`<tr><td>${short(l.wallet)}${l.active?'':' <span class="tag">benched</span>'}</td><td>${Math.round(l.hit_rate*100)}%</td><td>${l.copied}</td><td class="${l.paper_pnl>=0?'pos':'neg'}">${usd(+l.paper_pnl)}</td></tr>`).join('')+'</table>' : '<div class="pempty">Wallets join once the scout has scored their early buys over 24 hours. Losing wallets get benched automatically.</div>';
   }catch(e){ document.getElementById('pStatus').textContent='offline'; }
 }
+let copyState = null;
+document.getElementById('copyBtn').addEventListener('click', () => {
+  const f = document.getElementById('copyForm'); f.hidden = !f.hidden;
+  document.getElementById('copyGo').textContent = copyState ? 'Turn OFF' : 'Turn ON';
+  if (!f.hidden) document.getElementById('copyPass').focus();
+});
+document.getElementById('copyForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const go = document.getElementById('copyGo'); go.disabled = true;
+  try {
+    const r = await fetch('https://oigczarbqyhbnvgsgghg.supabase.co/functions/v1/sf?route=copy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: !copyState, passcode: document.getElementById('copyPass').value }) });
+    const j = await r.json();
+    if (!r.ok) { document.getElementById('copyUse').textContent = j.error || 'Could not change it'; }
+    else { document.getElementById('copyForm').hidden = true; document.getElementById('copyPass').value = ''; await loadPaper(); }
+  } catch { document.getElementById('copyUse').textContent = 'Network error, try again'; }
+  go.disabled = false;
+});
 loadPaper(); setInterval(loadPaper, 30000);
 </script>
 </body>
