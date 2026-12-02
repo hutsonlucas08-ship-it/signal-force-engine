@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal Force — Live Solana smart-wallet radar</title>
+<meta name="description" content="Signal Force reads the first buyers of every new Solana token, scores them 24 hours later, and ranks the wallets that are early on winners. Live, on-chain, record-only.">
+<meta property="og:title" content="Signal Force — Live Solana smart-wallet radar">
+<meta property="og:description" content="Every new Solana token, its first buyers, and which wallets keep getting in early on winners. Live.">
+<meta name="theme-color" content="#05070b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2305070b'/%3E%3Cpath d='M6 20l6-8 5 6 4-5 5 7' stroke='%2300f0a0' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#05070b;--bg2:#0a0e15;--panel:rgba(14,19,28,.78);--line:rgba(120,150,190,.14);--ink:#e9f0f7;--dim:#7f8da0;--green:#00f0a0;--green2:#00c27f;--red:#ff4d6a;--amber:#ffb547;--blue:#4ea8ff;--violet:#9a7bff;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);overflow-x:hidden}
+body:before{content:"";position:fixed;inset:0;background:radial-gradient(1200px 600px at 15% -10%,rgba(0,240,160,.10),transparent 60%),radial-gradient(900px 500px at 95% 10%,rgba(78,168,255,.10),transparent 60%),linear-gradient(var(--line) 1px,transparent 1px) 0 0/48px 48px,linear-gradient(90deg,var(--line) 1px,transparent 1px) 0 0/48px 48px;opacity:.55;pointer-events:none;z-index:-1;mask-image:linear-gradient(#000 40%,transparent 95%)}
+a{color:inherit;text-decoration:none}
+.mono{font-family:var(--mono)}.dim{color:var(--dim)}.pos{color:var(--green)}.neg{color:var(--red)}.amb{color:var(--amber)}
+.wrap{max-width:1280px;margin:0 auto;padding:0 22px}
+/* ticker */
+.ticker{border-bottom:1px solid var(--line);background:rgba(5,7,11,.9);overflow:hidden;white-space:nowrap;font:12px var(--mono);height:30px;display:flex;align-items:center}
+.ticker .track{display:inline-flex;gap:38px;padding-left:100%;animation:scroll 70s linear infinite}
+.ticker span b{color:var(--green);font-weight:600}
+@keyframes scroll{to{transform:translateX(-100%)}}
+/* nav */
+nav{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:rgba(5,7,11,.72);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:22px;height:62px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.14em;font-size:15px}
+.logo svg{filter:drop-shadow(0 0 10px rgba(0,240,160,.6))}
+nav .links{display:flex;gap:20px;margin-left:18px;font-size:14px;color:var(--dim)}
+nav .links a:hover{color:var(--ink)}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:5px 11px;border:1px solid var(--line);border-radius:999px;font:12px var(--mono);color:var(--dim);background:rgba(255,255,255,.02)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim);display:inline-block}
+.dot.live{background:var(--green);box-shadow:0 0 0 0 rgba(0,240,160,.7);animation:pulse 1.8s infinite}
+.dot.warn{background:var(--amber)}.dot.bad{background:var(--red)}
+@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(0,240,160,0)}100%{box-shadow:0 0 0 0 rgba(0,240,160,0)}}
+.navr{margin-left:auto;display:flex;gap:10px;align-items:center}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:10px;font-weight:650;font-size:14px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--ink);cursor:pointer;transition:.2s}
+.btn:hover{border-color:rgba(0,240,160,.5);transform:translateY(-1px)}
+.btn.primary{background:linear-gradient(135deg,var(--green),#00c8ff);color:#03110b;border:0;box-shadow:0 8px 30px -8px rgba(0,240,160,.55)}
+/* hero */
+.hero{padding:70px 0 34px;display:grid;grid-template-columns:1.15fr .85fr;gap:40px;align-items:center}
+.eyebrow{font:12px var(--mono);letter-spacing:.18em;color:var(--green);text-transform:uppercase}
+h1{font-size:clamp(34px,5vw,62px);line-height:1.04;margin:14px 0 18px;letter-spacing:-.02em;font-weight:800}
+h1 .grad{background:linear-gradient(90deg,var(--green),#00c8ff 60%,var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:18px;color:#b9c6d4;max-width:620px}
+.cta{display:flex;gap:12px;margin-top:26px;flex-wrap:wrap}
+.trust{display:flex;gap:18px;margin-top:22px;flex-wrap:wrap;font-size:13px;color:var(--dim)}
+.trust b{color:var(--ink);font-weight:600}
+.radar{position:relative;width:100%;aspect-ratio:1;max-width:440px;margin-left:auto;border-radius:50%;border:1px solid rgba(0,240,160,.25);background:radial-gradient(circle,rgba(0,240,160,.09),transparent 65%);overflow:hidden}
+.radar:before,.radar:after{content:"";position:absolute;inset:16%;border-radius:50%;border:1px solid rgba(0,240,160,.16)}
+.radar:after{inset:33%}
+.sweep{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(0,240,160,.35),rgba(0,240,160,0) 70deg,transparent 360deg);animation:spin 4s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.blip{position:absolute;width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 14px var(--green);animation:blip 3.2s ease-out forwards}
+.blip.r{background:var(--amber);box-shadow:0 0 14px var(--amber)}
+@keyframes blip{0%{transform:scale(.2);opacity:0}15%{transform:scale(1.4);opacity:1}100%{transform:scale(.8);opacity:0}}
+.radar .center{position:absolute;inset:0;display:grid;place-items:center;text-align:center;pointer-events:none}
+.radar .center b{font:700 46px var(--mono);color:var(--green);text-shadow:0 0 22px rgba(0,240,160,.5)}
+/* stat strip */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:10px 0 44px}
+.stat{padding:18px 18px 16px;border:1px solid var(--line);border-radius:14px;background:var(--panel);position:relative;overflow:hidden}
+.stat:after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,transparent,var(--green),transparent);opacity:.5}
+.stat .v{font:700 30px var(--mono);letter-spacing:-.02em}
+.stat .l{font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.1em;margin-top:2px}
+/* sections */
+/* paper trader */
+.ptop{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:12px}
+.ptop .k{padding:14px 16px}.ptop .k .v{font:600 22px var(--mono)}.ptop .k .l{font-size:12px;color:var(--dim)}
+.badge{font:700 11px var(--mono);letter-spacing:.14em;color:#05070b;background:var(--amber);padding:3px 8px;border-radius:6px}
+.ptwo{display:grid;grid-template-columns:1.3fr 1fr;gap:12px}
+.ptwo .panel{padding:14px 16px;min-height:120px}
+#pcurve{width:100%;height:220px;display:block}
+.ptbl{width:100%;border-collapse:collapse;font:12.5px var(--mono)}
+.ptbl td,.ptbl th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.ptbl th{color:var(--dim);font-weight:500}
+.pempty{color:var(--dim);font-size:13.5px;padding:10px 0}
+@media(max-width:900px){.ptop{grid-template-columns:repeat(2,1fr)}.ptwo{grid-template-columns:1fr}}
+section{padding:26px 0;scroll-margin-top:70px}
+.sh{display:flex;align-items:end;justify-content:space-between;gap:20px;margin-bottom:16px;flex-wrap:wrap}
+h2{margin:0;font-size:26px;letter-spacing:-.01em}
+.sub{color:var(--dim);font-size:14px;margin-top:4px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;backdrop-filter:blur(8px)}
+/* charts */
+.grid6{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.chart{padding:14px 14px 10px;border:1px solid var(--line);border-radius:16px;background:var(--panel);position:relative;transition:.3s}
+.chart.up{border-color:rgba(0,240,160,.42);box-shadow:0 0 0 1px rgba(0,240,160,.08),0 10px 40px -20px rgba(0,240,160,.6)}
+.chart.down{border-color:rgba(255,77,106,.42);box-shadow:0 10px 40px -20px rgba(255,77,106,.55)}
+.chart .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.chart .sym{font-weight:800;font-size:17px}
+.chart .chg{font:700 15px var(--mono)}
+.chart .meta{display:flex;gap:12px;font:11.5px var(--mono);color:var(--dim);margin:3px 0 8px;flex-wrap:wrap}
+.chart canvas{width:100%;height:150px;display:block}
+.chart .sym .dot{margin-right:8px;vertical-align:middle}
+.skel{background:linear-gradient(90deg,rgba(255,255,255,.03),rgba(255,255,255,.08),rgba(255,255,255,.03));background-size:200% 100%;animation:sh 1.4s infinite;border-radius:10px}
+@keyframes sh{to{background-position:-200% 0}}
+/* feed */
+.two{display:grid;grid-template-columns:1.25fr .75fr;gap:14px}
+.feed{height:460px;overflow:hidden;position:relative}
+.feed .head,.pools .head{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line)}
+.rows{padding:6px 8px}
+.row{display:grid;grid-template-columns:70px 1fr auto;gap:10px;align-items:center;padding:9px 8px;border-radius:10px;font-size:13.5px;animation:in .5s ease}
+.row:nth-child(odd){background:rgba(255,255,255,.015)}
+.row .w{font-family:var(--mono);color:var(--blue)}
+.tag{font:10.5px var(--mono);padding:2px 6px;border-radius:6px;border:1px solid var(--line);color:var(--dim);margin-left:6px}
+.tag.snipe{color:var(--amber);border-color:rgba(255,181,71,.4)}
+.tag.early{color:var(--green);border-color:rgba(0,240,160,.4)}
+@keyframes in{from{opacity:0;transform:translateY(-8px);background:rgba(0,240,160,.12)}to{opacity:1}}
+.feed:after{content:"";position:absolute;left:0;right:0;bottom:0;height:80px;background:linear-gradient(transparent,rgba(10,14,21,.95));pointer-events:none}
+.pools{height:460px;overflow:hidden}
+.prow{display:flex;justify-content:space-between;padding:10px 16px;border-bottom:1px solid rgba(120,150,190,.07);font-size:13.5px;animation:in .5s ease}
+/* leaderboard */
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line)}
+th{font:11px var(--mono);letter-spacing:.1em;color:var(--dim);text-transform:uppercase;font-weight:500}
+td.n,th.n{text-align:right;font-family:var(--mono)}
+.bar{height:6px;border-radius:9px;background:rgba(255,255,255,.06);overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--green),#00c8ff);border-radius:9px;transition:width 1s}
+.lock{padding:34px;text-align:center}
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.step{padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+.step .n{font:700 12px var(--mono);color:var(--green);letter-spacing:.14em}
+.step h3{margin:8px 0 6px;font-size:18px}
+.step p{margin:0;color:#aebbc9;font-size:14px}
+.safe{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+.safe div{padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.02);font-size:14px;color:#b9c6d4}
+.safe b{display:block;color:var(--ink);margin-bottom:4px}
+/* join */
+.join{padding:34px;display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:center;background:linear-gradient(135deg,rgba(0,240,160,.10),rgba(78,168,255,.08));border:1px solid rgba(0,240,160,.25);border-radius:20px}
+.join form{display:flex;gap:10px;flex-wrap:wrap}
+.join input{flex:1;min-width:200px;padding:13px 14px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:var(--ink);font-size:15px}
+footer{padding:40px 0 60px;color:var(--dim);font-size:13px;border-top:1px solid var(--line);margin-top:40px}
+footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+@media(max-width:980px){.hero{grid-template-columns:1fr}.radar{margin:0 auto;max-width:320px}.grid6{grid-template-columns:repeat(2,1fr)}.two,.join{grid-template-columns:1fr}.steps,.safe{grid-template-columns:1fr 1fr}nav .links{display:none}}
+@media(max-width:620px){nav .pill{display:none}.navr .btn{padding:9px 12px;font-size:13px}.logo{font-size:13px;letter-spacing:.1em}.row{grid-template-columns:58px 1fr auto;font-size:12.5px}.grid6,.steps,.safe{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<div class="ticker"><div class="track" id="ticker"><span class="dim">Connecting to the scout…</span></div></div>
+<nav><div class="wrap">
+  <a class="logo" href="#"><svg width="26" height="26" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0a0e15" stroke="#00f0a0" stroke-opacity=".5"/><path d="M6 20l6-8 5 6 4-5 5 7" stroke="#00f0a0" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>SIGNAL FORCE</a>
+  <div class="links"><a href="#live">Live charts</a><a href="#radar-sec">Wallet radar</a><a href="#paper">Paper trader</a><a href="#board">Leaderboard</a><a href="#how">How it works</a></div>
+  <div class="navr"><span class="pill"><span class="dot" id="statusDot"></span><span id="statusTxt">connecting</span></span><a class="btn primary" href="#join">Get early access</a></div>
+</div></nav>
+
+<main class="wrap">
+  <div class="hero">
+    <div>
+      <div class="eyebrow">Live · Solana · On-chain</div>
+      <h1>Find the wallets that are <span class="grad">early on winners</span>, not early on everything.</h1>
+      <p class="lead">Signal Force catches every new Solana token from its first trade, records who bought first, and checks every token 24 hours later. Wallets earn a score from their full record, so luck and spray-and-pray bots fall to the bottom.</p>
+      <div class="cta"><a class="btn primary" href="#live">Watch it live</a><a class="btn" href="#how">How it works</a></div>
+      <div class="trust"><span>● <b>100% live data</b>, nothing simulated</span><span>● <b>Every token scored</b>, winners and duds</span><span>● <b>Record-only</b>: no trades placed</span></div>
+    </div>
+    <div class="radar" id="radar"><div class="sweep"></div><div class="center"><div><b id="radarNum">0</b><div class="dim mono" style="font-size:12px;letter-spacing:.12em">WALLETS SEEN · LAST HOUR</div></div></div></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="v mono" data-k="wallets_last_hour">0</div><div class="l">Wallets seen · last hour</div></div>
+    <div class="stat"><div class="v mono" data-k="pools_last_hour">0</div><div class="l">New tokens read · last hour</div></div>
+    <div class="stat"><div class="v mono" data-k="pools_labeled">0</div><div class="l">Tokens scored after 24h</div></div>
+    <div class="stat"><div class="v mono" data-k="wallets_scored">0</div><div class="l">Wallets with a track record</div></div>
+  </div>
+
+  <section id="live">
+    <div class="sh"><div><h2>Live on the scanner</h2><div class="sub">The 6 busiest new tokens the scout is studying right now · 1-second candles built from every live trade · updates continuously</div></div><span class="pill mono" id="chartsAge">loading</span></div>
+    <div class="grid6" id="charts"></div>
+  </section>
+
+  <section id="radar-sec">
+    <div class="two">
+      <div class="panel feed" id="radarFeed">
+        <div class="head"><div><b>Wallet radar</b> <span class="dim" style="font-size:13px">· first buyers of brand-new tokens</span></div><span class="pill"><span class="dot live"></span>streaming</span></div>
+        <div class="rows" id="feed"></div>
+      </div>
+      <div class="panel pools">
+        <div class="head"><b>New tokens caught</b><span class="dim mono" style="font-size:12px" id="poolCount"></span></div>
+        <div id="pools"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="paper">
+    <div class="sh"><div><h2>Claude paper trader <span class="badge">PAPER</span></h2><div class="sub" id="pSub">Copies the scout's best wallets with a simulated $1,000 account: real prices, plus slippage and fees. No real money, no real orders.</div></div><span class="pill mono" id="pStatus">loading</span></div>
+    <div class="ptop">
+      <div class="panel k"><div class="v" id="pEq">$1,000</div><div class="l">Paper equity</div></div>
+      <div class="panel k"><div class="v" id="pRet">0.00%</div><div class="l">Return since start</div></div>
+      <div class="panel k"><div class="v" id="pTrades">0</div><div class="l">Closed trades</div></div>
+      <div class="panel k"><div class="v" id="pWin">–</div><div class="l">Win rate</div></div>
+      <div class="panel k"><div class="v" id="pLead">0</div><div class="l">Wallets being copied</div></div>
+    </div>
+    <div class="ptwo">
+      <div class="panel"><b>Equity curve</b><canvas id="pcurve"></canvas></div>
+      <div class="panel"><b>Open positions</b><div id="pOpen"></div></div>
+    </div>
+    <div class="ptwo" style="margin-top:12px">
+      <div class="panel"><b>Recent trades</b><div id="pClosed"></div></div>
+      <div class="panel"><b>Copied wallets</b><div id="pLeaders"></div></div>
+    </div>
+  </section>
+
+  <section id="board">
+    <div class="sh"><div><h2>Smart-wallet leaderboard</h2><div class="sub">Ranked by hit rate: the share of a wallet's early buys that at least doubled in 24 hours. Minimum 5 scored tokens.</div></div></div>
+    <div class="panel" id="leader"></div>
+  </section>
+
+  <section id="how">
+    <div class="sh"><div><h2>How Signal Force works</h2><div class="sub">Four steps, running around the clock.</div></div></div>
+    <div class="steps">
+      <div class="step"><div class="n">01 · CATCH</div><h3>Every new token</h3><p>Every 2 minutes the scout picks up Solana's newest pools, minutes after they launch.</p></div>
+      <div class="step"><div class="n">02 · READ</div><h3>Its first buyers</h3><p>At 15 to 60 minutes old, it records the first 150 wallets that bought. Snipers in the opening seconds are flagged and not scored.</p></div>
+      <div class="step"><div class="n">03 · SCORE</div><h3>24 hours later</h3><p>Each token is marked pumped (2x+), flat or rugged, and every early buyer's record updates, winners and losers alike.</p></div>
+      <div class="step"><div class="n">04 · TRACK</div><h3>The best wallets</h3><p>Wallets that keep getting in early on winners rise to the top and move to live tracking.</p></div>
+    </div>
+    <div class="safe">
+      <div><b>No survivorship bias</b>Most trackers only study tokens that already pumped. We score every new token, so a wallet that buys everything can't look smart.</div>
+      <div><b>Safety checks first</b>Every signal passes token checks (liquidity, pool age, holder concentration, mint and freeze authority) before anything else happens.</div>
+      <div><b>Honest by design</b>No fake P&amp;L, no simulated trades. Every number on this page comes from live on-chain data.</div>
+    </div>
+  </section>
+
+  <section id="join">
+    <div class="join">
+      <div><h2>Get early access</h2><p class="dim" style="margin:8px 0 0">Live wallet alerts and the Telegram bot are coming next. Join the list and you'll hear first. No spam.</p></div>
+      <form name="early-access" id="joinForm">
+        <input type="email" name="email" placeholder="you@email.com" required>
+        <input type="text" name="telegram" placeholder="@telegram (optional)">
+        <button class="btn primary" type="submit">Join the list</button>
+      </form>
+    </div>
+  </section>
+</main>
+
+<footer><div class="wrap">
+  <div>© Signal Force · Data: GeckoTerminal, Solana on-chain via Helius · <a href="engine.html" style="text-decoration:underline">Engine status</a></div>
+  <div style="max-width:620px">Research tool, not financial advice. Signal Force does not place trades or hold funds. Past wallet performance does not predict future results. New tokens are extremely risky and often go to zero.</div>
+</div></footer>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const short = a => a ? a.slice(0,4) + '…' + a.slice(-4) : '';
+const ago = t => { if (!t) return '—'; const s = (Date.now() - Date.parse(t)) / 1000; return s < 60 ? Math.round(s)+'s ago' : s < 3600 ? Math.round(s/60)+'m ago' : Math.round(s/3600)+'h ago'; };
+const hhmm = t => new Date(t).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false});
+const fmt$ = v => v == null ? '' : '$' + (v >= 1000 ? (v/1000).toFixed(1)+'k' : Number(v).toFixed(v < 10 ? 2 : 0));
+
+// Count-up animation for stats
+function countTo(el, target) {
+  const from = Number(el.dataset.v || 0); target = Number(target || 0); el.dataset.v = target;
+  const t0 = performance.now(), d = 900;
+  const step = now => { const p = Math.min(1, (now - t0) / d); el.textContent = Math.round(from + (target - from) * (1 - Math.pow(1 - p, 3))).toLocaleString(); if (p < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+// Radar blips: one per real wallet buy as it streams in
+function blip(sniper) {
+  const r = $('#radar .sweep')?.parentElement; if (!r) return;
+  const b = document.createElement('i'); b.className = 'blip' + (sniper ? ' r' : '');
+  const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 30;
+  b.style.left = (50 + Math.cos(a) * d) + '%'; b.style.top = (50 + Math.sin(a) * d) + '%';
+  r.appendChild(b); setTimeout(() => b.remove(), 3300);
+}
+
+// Wallet feed: real buys from the last batch, replayed oldest -> newest so the radar keeps moving
+let queue = [], shown = new Set();
+function pushRow(b) {
+  const el = document.createElement('div'); el.className = 'row';
+  const when = b.secs_after_launch != null ? (b.secs_after_launch < 60 ? b.secs_after_launch + 's' : Math.round(b.secs_after_launch/60) + 'm') + ' after launch' : '';
+  el.innerHTML = `<span class="dim mono" style="font-size:12px">${esc(hhmm(b.at))}</span>
+    <span><a class="w" href="https://solscan.io/account/${esc(b.wallet)}" target="_blank" rel="noopener">${esc(short(b.wallet))}</a> bought
+      <a href="https://dexscreener.com/solana/${esc(b.pool)}" target="_blank" rel="noopener"><b>${esc(b.symbol || short(b.pool))}</b></a>
+      ${b.sniper ? '<span class="tag snipe">SNIPER</span>' : b.rank <= 10 ? '<span class="tag early">#' + b.rank + ' BUYER</span>' : ''}</span>
+    <span class="mono" style="text-align:right">${fmt$(b.usd)}<div class="dim" style="font-size:11px">${esc(when)}</div></span>`;
+  const feed = $('#feed'); feed.prepend(el); while (feed.children.length > 30) feed.lastChild.remove();
+  blip(b.sniper);
+}
+setInterval(() => { const b = queue.shift(); if (b) pushRow(b); }, 1400);
+
+function ticker(buys, s) {
+  const items = buys.slice(0, 20).map(b => `<span>${esc(short(b.wallet))} → <b>${esc(b.symbol || '?')}</b> ${fmt$(b.usd)}</span>`);
+  items.unshift(`<span>SCOUT · <b>${(s.wallets_last_hour||0).toLocaleString()}</b> wallets in the last hour · <b>${s.pools_last_hour||0}</b> new tokens read</span>`);
+  $('#ticker').innerHTML = items.join('') || '<span class="dim">Scanning…</span>';
+}
+
+let livePools = [];
+async function loadLive() {
+  try {
+    const d = await fetch('https://oigczarbqyhbnvgsgghg.supabase.co/functions/v1/sf?route=live', {cache:'no-store'}).then(r => r.json());
+    if (d.error) throw new Error(d.error);
+    livePools = d.pools || [];
+    const s = d.summary || {};
+    document.querySelectorAll('[data-k]').forEach(el => countTo(el, s[el.dataset.k]));
+    countTo($('#radarNum'), s.wallets_last_hour);
+    const age = d.last_scout_run ? (Date.now() - Date.parse(d.last_scout_run)) / 60000 : 99;
+    $('#statusDot').className = 'dot ' + (age < 5 ? 'live' : age < 15 ? 'warn' : 'bad');
+    $('#statusTxt').textContent = age < 5 ? 'scout live · ' + ago(d.last_scout_run) : 'scout ' + ago(d.last_scout_run);
+    const fresh = d.buys.filter(b => !shown.has(b.pool + b.wallet)).reverse();
+    fresh.forEach(b => shown.add(b.pool + b.wallet));
+    if (!$('#feed').children.length && fresh.length) fresh.slice(-12).forEach(pushRow);
+    else { queue.push(...fresh); if (queue.length > 60) queue = queue.slice(-60); }
+    if (!d.buys.length && !$('#feed').children.length) $('#feed').innerHTML = '<div class="dim" style="padding:20px">Scanning for the first buyers of new tokens… new tokens are read once they are 15 minutes old.</div>';
+    ticker(d.buys, s);
+    $('#pools').innerHTML = d.pools.map(p => `<div class="prow"><span><a href="https://dexscreener.com/solana/${esc(p.pool)}" target="_blank" rel="noopener"><b>${esc(p.symbol || short(p.pool))}</b></a> <span class="dim" style="font-size:12px">${esc(p.dex || '')}</span></span><span class="mono dim" style="font-size:12.5px">${p.buyers ?? 0} buyers · ${esc(ago(p.trades_read_at))}</span></div>`).join('') || '<div class="dim" style="padding:16px">Waiting for the first tokens…</div>';
+    $('#poolCount').textContent = (s.pools_waiting_24h || 0) + ' awaiting 24h score';
+    leader(d.top, s);
+  } catch (e) { $('#statusDot').className = 'dot bad'; $('#statusTxt').textContent = 'reconnecting'; }
+}
+
+function leader(top, s) {
+  if (!top.length) {
+    const done = s.pools_labeled || 0, goal = 150, pct = Math.min(100, done / goal * 100);
+    $('#leader').innerHTML = `<div class="lock"><div style="font-size:30px">🔒</div><h3 style="margin:6px 0">Leaderboard unlocks as tokens get scored</h3>
+      <p class="dim" style="max-width:560px;margin:0 auto 16px">Every token is scored 24 hours after the scout reads it, and a wallet needs 5 scored tokens to be ranked. That's what keeps this list honest.</p>
+      <div style="max-width:460px;margin:0 auto"><div class="bar"><i style="width:${pct}%"></i></div><div class="dim mono" style="font-size:12px;margin-top:8px">${done} / ${goal} tokens scored · ${(s.pools_waiting_24h||0)} waiting</div></div></div>`;
+    return;
+  }
+  $('#leader').innerHTML = `<table><thead><tr><th>#</th><th>Wallet</th><th class="n">Tokens</th><th class="n">2x+</th><th class="n">Rugs</th><th>Hit rate</th><th class="n">Avg buy</th><th class="n">Last seen</th></tr></thead><tbody>` +
+    top.map((w, i) => `<tr><td class="mono dim">${i+1}</td><td><a class="mono" style="color:var(--blue)" href="https://solscan.io/account/${esc(w.wallet)}" target="_blank" rel="noopener">${esc(short(w.wallet))}</a></td>
+      <td class="n">${w.tokens}</td><td class="n pos">${w.pumps}</td><td class="n neg">${w.rugs}</td>
+      <td style="min-width:140px"><div style="display:flex;gap:10px;align-items:center"><div class="bar" style="flex:1"><i style="width:${(w.hit_rate*100).toFixed(0)}%"></i></div><span class="mono">${(w.hit_rate*100).toFixed(0)}%</span></div></td>
+      <td class="n">${fmt$(w.avg_usd)}</td><td class="n dim">${esc(ago(w.last_seen))}</td></tr>`).join('') + '</tbody></table>';
+}
+
+// Charts: hand-drawn candles on canvas
+function draw(canvas, candles) {
+  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr; const g = canvas.getContext('2d'); g.scale(dpr, dpr);
+  if (!candles.length) { g.fillStyle = '#7f8da0'; g.font = '12px ui-monospace'; g.fillText('waiting for trades…', 10, H/2); return; }
+  const hi = Math.max(...candles.map(c => c.h)), lo = Math.min(...candles.map(c => c.l)), pad = (hi - lo) * .08 || hi * .01;
+  const Y = v => H - 14 - (v - (lo - pad)) / ((hi + pad) - (lo - pad)) * (H - 22);
+  g.strokeStyle = 'rgba(120,150,190,.10)'; g.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, i*H/4); g.lineTo(W, i*H/4); g.stroke(); }
+  const n = candles.length, cw = W / n, bw = Math.max(1.5, cw * .62);
+  const vmax = Math.max(...candles.map(c => c.v)) || 1;
+  candles.forEach((c, i) => {
+    const x = i * cw + cw/2, up = c.c >= c.o, col = up ? '#00f0a0' : '#ff4d6a';
+    g.fillStyle = up ? 'rgba(0,240,160,.14)' : 'rgba(255,77,106,.14)';
+    const vh = c.v / vmax * 26; g.fillRect(x - bw/2, H - vh, bw, vh);
+    g.strokeStyle = col; g.beginPath(); g.moveTo(x, Y(c.h)); g.lineTo(x, Y(c.l)); g.stroke();
+    g.fillStyle = col; const y1 = Y(Math.max(c.o, c.c)), y2 = Y(Math.min(c.o, c.c)); g.fillRect(x - bw/2, y1, bw, Math.max(1, y2 - y1));
+  });
+  const last = candles[n-1], ly = Y(last.c);
+  g.setLineDash([3,3]); g.strokeStyle = 'rgba(233,240,247,.35)'; g.beginPath(); g.moveTo(0, ly); g.lineTo(W, ly); g.stroke(); g.setLineDash([]);
+}
+const price = v => v >= 1 ? v.toFixed(3) : v >= .001 ? v.toFixed(6) : v.toExponential(2);
+// ---- live 1-second charts: built in the browser from GeckoTerminal's public trade feed ----
+// (1-second OHLCV is a paid API; individual trades are free, so we build the candles ourselves.)
+const GT = 'https://api.geckoterminal.com/api/v2/networks/solana';
+const WIN = 90;                 // seconds of history on each chart
+const POLL_MS = 2100;           // ~28 calls/min, under the free 30/min limit per visitor
+let slots = [], gtPause = 0, lagSec = 10, pollIdx = 0, lastPick = 0, minuteMode = false;
+async function gt(path) {
+  if (Date.now() < gtPause) return null;
+  try {
+    const r = await fetch(GT + path, { headers: { accept: 'application/json' } });
+    if (r.status === 429) { gtPause = Date.now() + 20000; return null; }
+    return r.ok ? r.json() : null;
+  } catch { return null; }
+}
+async function pickPools() {
+  lastPick = Date.now();
+  let cands = [];
+  try { const c = await fetch('https://oigczarbqyhbnvgsgghg.supabase.co/functions/v1/sf?route=charts').then(r => r.json()); cands = (c.charts || []).map(x => ({ pool: x.pool, symbol: x.symbol, buyers: x.buyers, dex: x.dex, created_at: x.created_at, candles: x.candles })); } catch {}
+  for (const p of livePools) if (!cands.some(c => c.pool === p.pool)) cands.push({ pool: p.pool, symbol: p.symbol, buyers: p.buyers, dex: p.dex });
+  cands = cands.slice(0, 30);
+  // The scanner's own tokens plus Solana's newest pools (the same feed the scout reads), ranked by trades in the last 5 minutes.
+  const [multi, fresh] = await Promise.all([cands.length ? gt('/pools/multi/' + cands.map(c => c.pool).join(',')) : null, gt('/new_pools?page=1')]);
+  if (!multi?.data && !fresh?.data) { if (!slots.length) minuteFallback(cands); return; }
+  const act = new Map();
+  for (const d of [...(multi?.data || []), ...(fresh?.data || [])]) {
+    const a = d.attributes, t = a.transactions || {};
+    act.set(a.address, { m5: (t.m5?.buys || 0) + (t.m5?.sells || 0), h1: (t.h1?.buys || 0) + (t.h1?.sells || 0), created_at: a.pool_created_at, name: a.name, dex: d.relationships?.dex?.data?.id });
+    if (!cands.some(c => c.pool === a.address)) cands.push({ pool: a.address });
+  }
+  const ranked = cands.filter(c => act.has(c.pool)).sort((a, b) => (act.get(b.pool).m5 - act.get(a.pool).m5) || (act.get(b.pool).h1 - act.get(a.pool).h1)).slice(0, 6);
+  const keep = new Map(slots.map(s => [s.pool, s]));
+  slots = ranked.map(c => keep.get(c.pool) || { ...c, symbol: c.symbol || (act.get(c.pool).name || '').split(' / ')[0], created_at: c.created_at || act.get(c.pool).created_at, trades: new Map(), m5: 0 });
+  slots.forEach(s => s.m5 = act.get(s.pool).m5);
+  minuteMode = false; renderShells();
+}
+function minuteFallback(cands) {   // GeckoTerminal unreachable: show the server's 1-minute candles instead
+  minuteMode = true;
+  slots = cands.filter(c => c.candles?.length).slice(0, 6).map(c => ({ ...c, trades: new Map(), fixed: c.candles }));
+  renderShells(); $('#chartsAge').textContent = '1-minute view';
+}
+function renderShells() {
+  const box = $('#charts');
+  if (!slots.length) { box.innerHTML = Array.from({length:6}, () => '<div class="chart"><div class="skel" style="height:20px;width:40%"></div><div class="skel" style="height:150px;margin-top:14px"></div></div>').join(''); return; }
+  box.innerHTML = slots.map((c, i) => {
+    const ageMin = c.created_at ? Math.round((Date.now() - Date.parse(c.created_at)) / 60000) : null;
+    return `<a class="chart" id="ch${i}" href="https://dexscreener.com/solana/${esc(c.pool)}" target="_blank" rel="noopener">
+      <div class="top"><span class="sym"><span class="dot live"></span>${esc(c.symbol || short(c.pool))}</span><span class="chg" id="chg${i}"></span></div>
+      <div class="meta"><span id="px${i}"></span><span id="tps${i}"></span><span>${c.buyers ? c.buyers + " early buyers" : "fresh pool"}</span><span>${ageMin != null ? (ageMin < 120 ? ageMin + 'm' : Math.round(ageMin/60) + 'h') + ' old' : ''}</span></div>
+      <canvas id="cv${i}"></canvas></a>`;
+  }).join('');
+  slots.forEach(s => s.prevChg = undefined);
+}
+async function pollTrades() {
+  if (document.hidden || minuteMode || !slots.length) return;
+  if (Date.now() - lastPick > 120000) return pickPools();
+  const s = slots[pollIdx++ % slots.length];
+  const d = await gt(`/pools/${s.pool}/trades`);
+  if (!d?.data) return;
+  let newest = 0;
+  for (const t of d.data) {
+    const a = t.attributes; if (a.is_anomalous) continue;
+    const ts = Math.floor(Date.parse(a.block_timestamp) / 1000);
+    const p = Number(a.kind === 'buy' ? a.price_to_in_usd : a.price_from_in_usd);
+    if (!(p > 0)) continue;
+    newest = Math.max(newest, ts);
+    if (!s.trades.has(a.tx_hash)) s.trades.set(a.tx_hash, { t: ts, p, v: Number(a.volume_in_usd) || 0, buy: a.kind === 'buy' });
+  }
+  if (s.trades.size > 1500) { const cut = Date.now()/1000 - 900; for (const [k, v] of s.trades) if (v.t < cut) s.trades.delete(k); }
+  // how far the public feed trails real time; the chart's right edge sits there so new candles fill in smoothly
+  if (newest && s.m5 > 20) lagSec = Math.max(2, Math.min(45, lagSec * 0.7 + (Date.now()/1000 - newest) * 0.3));
+}
+function candlesFor(s, end) {
+  const start = end - WIN + 1, byS = new Map(); let before = null;
+  const arr = [...s.trades.values()].sort((a, b) => a.t - b.t);
+  for (const t of arr) {
+    if (t.t < start) { before = t.p; continue; }
+    if (t.t > end) continue;
+    (byS.get(t.t) || byS.set(t.t, []).get(t.t)).push(t);
+  }
+  const out = []; let prev = before ?? (arr.find(t => t.t >= start)?.p ?? null);
+  if (prev == null) return out;
+  for (let sec = start; sec <= end; sec++) {
+    const ts = byS.get(sec);
+    if (!ts) { out.push({ o: prev, h: prev, l: prev, c: prev, v: 0 }); continue; }
+    const ps = ts.map(t => t.p);
+    out.push({ o: prev, h: Math.max(prev, ...ps), l: Math.min(prev, ...ps), c: ps[ps.length - 1], v: ts.reduce((a, t) => a + t.v, 0) });
+    prev = ps[ps.length - 1];
+  }
+  return out;
+}
+function frame() {
+  if (document.hidden || !slots.length) return;
+  const end = Math.floor(Date.now() / 1000 - lagSec);
+  slots.forEach((s, i) => {
+    const cv = document.getElementById('cv' + i); if (!cv) return;
+    const k = s.fixed || candlesFor(s, end);
+    draw(cv, k);
+    const first = k[0]?.o, last = k[k.length - 1]?.c, chg = first && last ? (last / first - 1) * 100 : null;
+    const el = document.getElementById('ch' + i); el.classList.toggle('up', chg != null && chg >= 0); el.classList.toggle('down', chg != null && chg < 0);
+    const c = document.getElementById('chg' + i); c.className = 'chg ' + (chg >= 0 ? 'pos' : 'neg');
+    c.textContent = chg == null ? '' : (chg >= 0 ? '+' : '') + chg.toFixed(1) + '%';
+    document.getElementById('px' + i).textContent = last ? '$' + price(last) : 'waiting for trades…';
+    const recent = s.fixed ? null : [...s.trades.values()].filter(t => t.t > end - 60 && t.t <= end).length;
+    document.getElementById('tps' + i).textContent = recent == null ? '' : recent + ' trades/min';
+  });
+  $('#chartsAge').textContent = minuteMode ? '1-minute view' : `live · 1s candles · ${Math.round(lagSec)}s behind chain`;
+}
+async function loadCharts() {
+  await pickPools();
+  for (let i = 0; i < slots.length && !minuteMode; i++) { await pollTrades(); frame(); await new Promise(r => setTimeout(r, POLL_MS)); }
+  frame();
+  setInterval(pollTrades, POLL_MS);
+  setInterval(frame, 1000);
+}
+window.addEventListener('resize', frame);
+
+loadLive().finally(loadCharts);
+document.getElementById('joinForm')?.addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, btn = f.querySelector('button');
+  btn.disabled = true; btn.textContent = 'Joining…';
+  try {
+    const r = await fetch('https://oigczarbqyhbnvgsgghg.supabase.co/functions/v1/sf?route=signup', { method: 'POST', body: new FormData(f) });
+    if (!r.ok) throw 0;
+    location.href = 'thanks.html';
+  } catch { btn.disabled = false; btn.textContent = 'Try again'; }
+});
+setInterval(loadLive, 25000);
+
+// ---- paper trader ----
+const usd = n => (n<0?'-':'')+'$'+Math.abs(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+function drawCurve(pts, start){
+  const c=document.getElementById('pcurve'), r=window.devicePixelRatio||1, w=c.clientWidth, h=c.clientHeight;
+  c.width=w*r; c.height=h*r; const x=c.getContext('2d'); x.scale(r,r); x.clearRect(0,0,w,h);
+  const ys=[start,...pts.map(p=>p.equity)], lo=Math.min(...ys)*0.995, hi=Math.max(...ys)*1.005;
+  const Y=v=>h-8-(v-lo)/(hi-lo||1)*(h-16);
+  x.strokeStyle='rgba(127,141,160,.35)'; x.setLineDash([4,4]); x.beginPath(); x.moveTo(0,Y(start)); x.lineTo(w,Y(start)); x.stroke(); x.setLineDash([]);
+  if(pts.length<2){ x.fillStyle='#7f8da0'; x.font='12px ui-monospace,monospace'; x.fillText('Curve starts once the trader has run a while.',8,20); return; }
+  const last=pts[pts.length-1].equity, col= last>=start?'#00f0a0':'#ff4d6a';
+  x.strokeStyle=col; x.lineWidth=2; x.beginPath();
+  pts.forEach((p,i)=>{const X=i/(pts.length-1)*w; i?x.lineTo(X,Y(p.equity)):x.moveTo(X,Y(p.equity));}); x.stroke();
+}
+async function loadPaper(){
+  try{
+    const d = await fetch('https://oigczarbqyhbnvgsgghg.supabase.co/functions/v1/sf?route=paper',{cache:'no-store'}).then(r=>r.json());
+    if(d.error){ document.getElementById('pStatus').textContent='setting up'; return; }
+    document.getElementById('pEq').textContent=usd(d.equity);
+    const ret=document.getElementById('pRet'); ret.textContent=(d.return_pct>=0?'+':'')+d.return_pct.toFixed(2)+'%'; ret.className='v '+(d.return_pct>=0?'pos':'neg');
+    document.getElementById('pTrades').textContent=d.trades;
+    document.getElementById('pWin').textContent=d.win_rate==null?'–':Math.round(d.win_rate*100)+'%';
+    document.getElementById('pLead').textContent=d.active_leaders;
+    document.getElementById('pStatus').textContent = d.halted_until ? 'paused: daily loss limit' : d.active_leaders ? (d.warmup ? 'warm-up: copying '+d.active_leaders+' wallets' : 'copying '+d.active_leaders+' wallets') : 'waiting for scored wallets';
+    drawCurve(d.curve, d.start_equity);
+    if (d.warmup) document.getElementById('pSub').textContent = "Warm-up mode: no wallet has met the full bar yet, so it's copying the wallets with the most 2x catches so far. Simulated $1,000, real prices plus slippage and fees. No real money.";
+    document.getElementById('pOpen').innerHTML = d.open.length ? '<table class="ptbl"><tr><th>Token</th><th>Size</th><th>Entry</th><th>Now</th><th>P&amp;L</th></tr>'+d.open.map(p=>{const g=(p.last_price/p.entry_price-1)*100;return `<tr><td>${esc(p.symbol||short(p.mint))}</td><td>${usd(+p.size_usd)}</td><td>${(+p.entry_price).toPrecision(3)}</td><td>${(+p.last_price).toPrecision(3)}</td><td class="${g>=0?'pos':'neg'}">${g>=0?'+':''}${g.toFixed(1)}%</td></tr>`}).join('')+'</table>' : '<div class="pempty">No open positions. The trader buys only when a copied wallet buys a token that passes every safety check.</div>';
+    document.getElementById('pClosed').innerHTML = d.closed.length ? '<table class="ptbl"><tr><th>Token</th><th>P&amp;L</th><th>Exit</th><th>Closed</th></tr>'+d.closed.slice(0,12).map(p=>`<tr><td>${esc(p.symbol||short(p.mint))}</td><td class="${p.realized_usd>=0?'pos':'neg'}">${usd(+p.realized_usd)}</td><td class="dim">${esc(p.exit_reason)}</td><td class="dim">${new Date(p.closed_at).toLocaleTimeString([], {hour12:false,hour:'2-digit',minute:'2-digit'})}</td></tr>`).join('')+'</table>' : '<div class="pempty">No trades yet. Every trade will show here, wins and losses.</div>';
+    document.getElementById('pLeaders').innerHTML = d.leaders.length ? '<table class="ptbl"><tr><th>Wallet</th><th>Hit rate</th><th>Copied</th><th>Paper P&amp;L</th></tr>'+d.leaders.slice(0,12).map(l=>`<tr><td>${short(l.wallet)}${l.active?'':' <span class="tag">benched</span>'}</td><td>${Math.round(l.hit_rate*100)}%</td><td>${l.copied}</td><td class="${l.paper_pnl>=0?'pos':'neg'}">${usd(+l.paper_pnl)}</td></tr>`).join('')+'</table>' : '<div class="pempty">Wallets join once the scout has scored their early buys over 24 hours. Losing wallets get benched automatically.</div>';
+  }catch(e){ document.getElementById('pStatus').textContent='offline'; }
+}
+loadPaper(); setInterval(loadPaper, 30000);
+</script>
+</body>
+</html>
